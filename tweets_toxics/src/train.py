@@ -81,7 +81,11 @@ def main():
     print(f"[model] Parameters: {model.count_parameters():,}")
 
     # 3. Optimizer & scheduler
-    optimizer = optim.Adam(model.parameters(), lr=config.LEARNING_RATE)
+    optimizer = optim.Adam(
+        model.parameters(),
+        lr=config.LEARNING_RATE,
+        weight_decay=config.WEIGHT_DECAY,   # L2 regularisation
+    )
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
         patience=config.LR_PATIENCE,
@@ -91,6 +95,7 @@ def main():
 
     # 4. Training loop
     best_val_loss = float("inf")
+    epochs_no_improve = 0
     log_rows = []
 
     print("\n" + "─" * 60)
@@ -112,14 +117,25 @@ def main():
         print(f"{epoch:>6} │ {tr_loss:>10.4f} │ {tr_acc:>8.2%} │ "
               f"{val_loss:>9.4f} │ {val_acc:>7.2%} │ {mins}m{secs:02d}s{marker}")
 
-        # Save best checkpoint
+        # Save best checkpoint / early stopping
         if val_loss < best_val_loss:
             best_val_loss = val_loss
+            epochs_no_improve = 0
             torch.save(
                 {"epoch": epoch, "model_state": model.state_dict(),
                  "val_loss": val_loss, "val_acc": val_acc},
                 os.path.join(config.CHECKPOINT_DIR, "best_model.pt")
             )
+        else:
+            epochs_no_improve += 1
+            if epochs_no_improve >= config.EARLY_STOP_PATIENCE:
+                print(f"\n[train] Early stopping at epoch {epoch} "
+                      f"(no improvement for {config.EARLY_STOP_PATIENCE} epochs)")
+                log_rows.append({
+                    "epoch": epoch, "train_loss": tr_loss, "train_acc": tr_acc,
+                    "val_loss": val_loss, "val_acc": val_acc
+                })
+                break
 
         log_rows.append({
             "epoch": epoch, "train_loss": tr_loss, "train_acc": tr_acc,

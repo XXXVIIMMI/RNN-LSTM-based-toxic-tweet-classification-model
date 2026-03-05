@@ -1,5 +1,10 @@
+# ── dataset.py ───────────────────────────────────────────────
 # Handles tokenization, vocabulary building, numericalization,
 # padding, and the PyTorch Dataset / DataLoader setup.
+#
+# Supports two CSV formats:
+#   1. Custom format  →  columns: text | label  (0=safe, 1=toxic)
+#   2. Jigsaw format  →  columns: comment_text | toxic  (+ other cols)
 
 import re
 import pickle
@@ -102,26 +107,74 @@ def collate_fn(batch):
     return padded, torch.tensor(labels, dtype=torch.long)
 
 
-# ── 6. Build DataLoaders ──────────────────────────────────────
+# ── 6. Detect CSV format ──────────────────────────────────────
+def load_dataframe(data_path: str) -> pd.DataFrame:
+    """
+    Auto-detect whether the CSV is custom format or Jigsaw format
+    and return a unified DataFrame with columns: text | label
+
+    Custom format:  text, label
+    Jigsaw format:  comment_text, toxic (+ severe_toxic, obscene, etc.)
+    """
+    df = pd.read_csv(data_path)
+
+    # ── Jigsaw format ─────────────────────────────────────────
+    if "comment_text" in df.columns and "toxic" in df.columns:
+        print("[data] Detected Jigsaw format")
+        df = df[["comment_text", "toxic"]].copy()
+        df = df.rename(columns={"comment_text": "text", "toxic": "label"})
+
+        # Subsample to keep training fast on CPU
+        # Increase config.MAX_SAMPLES for better accuracy
+        if len(df) > config.MAX_SAMPLES:
+            toxic = df[df["label"] == 1].sample(
+                        min(config.MAX_SAMPLES // 2, (df["label"] == 1).sum()),
+                        random_state=config.RANDOM_SEED)
+            safe  = df[df["label"] == 0].sample(
+                        min(config.MAX_SAMPLES // 2, (df["label"] == 0).sum()),
+                        random_state=config.RANDOM_SEED)
+            df = pd.concat([toxic, safe]).sample(
+                        frac=1, random_state=config.RANDOM_SEED).reset_index(drop=True)
+            print(f"[data] Subsampled to {len(df)} rows (balanced)")
+
+    # ── Custom format ─────────────────────────────────────────
+    elif "text" in df.columns and "label" in df.columns:
+        print("[data] Detected custom format")
+        df = df[["text", "label"]].copy()
+
+    else:
+        raise ValueError(
+            "CSV must have either:\n"
+            "  Custom format: 'text' and 'label' columns\n"
+            "  Jigsaw format: 'comment_text' and 'toxic' columns"
+        )
+
+    df = df.dropna(subset=["text", "label"])
+    df["label"] = df["label"].astype(int)
+    return df
+
+
+# ── 7. Build DataLoaders ──────────────────────────────────────
 def get_dataloaders(data_path: str = config.DATA_PATH):
     """
     Load CSV, split into train/val, build vocab, return DataLoaders.
-
-    Expected CSV columns:  text  |  label  (0 = safe, 1 = toxic)
+    Works with both custom and Jigsaw CSV formats automatically.
     """
-    df = pd.read_csv(data_path)
-    df = df.dropna(subset=["text", "label"])
-    df["label"] = df["label"].astype(int)
-
+    df     = load_dataframe(data_path)
     texts  = df["text"].tolist()
     labels = df["label"].tolist()
+
+    # Class distribution info
+    n_toxic = sum(labels)
+    n_safe  = len(labels) - n_toxic
+    print(f"[data] Total: {len(df)}  Toxic: {n_toxic}  Safe: {n_safe}")
 
     # Train / val split
     tr_texts, val_texts, tr_labels, val_labels = train_test_split(
         texts, labels,
-        test_size   = config.TEST_SIZE,
-        random_state= config.RANDOM_SEED,
-        stratify    = labels
+        test_size    = config.TEST_SIZE,
+        random_state = config.RANDOM_SEED,
+        stratify     = labels
     )
 
     # Build vocab from training data only (prevent data leakage)
