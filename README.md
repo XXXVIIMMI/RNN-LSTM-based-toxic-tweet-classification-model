@@ -103,7 +103,7 @@ python predict.py --file data/test_tweets.txt
 
 ---
 
-## 🎛️ Tuning (edit config.py)
+## 🎛️ You can Tuning (edit config.py) 
 
 | Parameter | Default | Notes |
 |-----------|---------|-------|
@@ -117,10 +117,18 @@ python predict.py --file data/test_tweets.txt
 
 ---
 
-## ⏱️ CPU Training Time
+## output
 
-| Dataset Size | Time / Epoch |
-|---|---|
-| 1,000 tweets | ~5 sec |
-| 10,000 tweets | ~45 sec |
-| 100,000 tweets | ~7 min |
+https://github.com/user-attachments/assets/defc011a-0701-4961-b1bb-bf9386de32fe
+
+
+
+
+
+
+
+
+
+
+
+
